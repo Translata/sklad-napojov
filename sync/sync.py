@@ -39,8 +39,8 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       name createdAt cancelledAt email taxesIncluded
-      billingAddress { company name }
-      customer { displayName ico: metafield(namespace: "custom", key: "ico") { value } }
+      billingAddress { company name address1 zip city phone }
+      customer { displayName firstName lastName email phone ico: metafield(namespace: "custom", key: "ico") { value } }
       fulfillments { status location { name } }
       lineItems(first: 50) {
         pageInfo { hasNextPage }
@@ -187,6 +187,7 @@ def shopify_lines(mapping, since):
     per_order = defaultdict(int)
     per_value = defaultdict(float)
     per_gross = defaultdict(float)
+    customers = {}
     n_orders = 0
     after = None
     while True:
@@ -215,6 +216,15 @@ def shopify_lines(mapping, since):
                 or (bill.get("name") or "").strip() or PRIVATE
             dom = mail_domain(o.get("email"))
             ico = re.sub(r"\s", "", (((o.get("customer") or {}).get("ico")) or {}).get("value") or "")
+            if ico:
+                cu = o.get("customer") or {}
+                c = customers.setdefault(ico, {"ico": ico, "orders": []})
+                c["orders"].append((day, o["name"]))
+                c.update({k: v for k, v in {
+                    "name": company if company != PRIVATE else "", "address": (bill.get("address1") or "").strip(),
+                    "city": (bill.get("city") or "").strip(), "first": (cu.get("firstName") or "").strip(),
+                    "last": (cu.get("lastName") or "").strip(), "email": (cu.get("email") or o.get("email") or "").strip().lower(),
+                    "phone": (cu.get("phone") or bill.get("phone") or "").strip(), "domain": dom}.items() if v})
             for li in o["lineItems"]["nodes"]:
                 qty = li["currentQuantity"]
                 vid = (li["variant"] or {}).get("id")
@@ -247,7 +257,7 @@ def shopify_lines(mapping, since):
     orders = [{"o": o, "d": d, "c": c, **({"i": i} if i else {}), **({"e": e} if e else {}), "t": t, "k": k, "loc": l, "q": q,
                "v": round(per_value[(o, d, c, i, e, t, k, l)], 2), "vg": round(per_gross[(o, d, c, i, e, t, k, l)], 2)}
               for (o, d, c, i, e, t, k, l), q in sorted(per_order.items()) if q]
-    return lines, dict(unmapped), n_orders, orders
+    return lines, dict(unmapped), n_orders, orders, customers
 
 
 _graph = {}
@@ -263,7 +273,8 @@ def graph():
         _graph["auth"] = {"Authorization": f"Bearer {tok}"}
         site = json.loads(http(f"https://graph.microsoft.com/v1.0/sites/{SITE_HOST}:{SITE_PATH}",
                                headers=_graph["auth"]))["id"]
-        _graph["url"] = f"https://graph.microsoft.com/v1.0/sites/{site}/drive/root:/{TARGET}:/content"
+        _graph["site"] = f"https://graph.microsoft.com/v1.0/sites/{site}"
+        _graph["url"] = f"{_graph['site']}/drive/root:/{TARGET}:/content"
     return _graph
 
 
@@ -293,6 +304,57 @@ def aggregate_shopify(order_lines):
     for l in order_lines:
         agg[(l["d"], l["k"], l["t"], l.get("loc", "ppp"))] += l["q"]
     return [{"d": d, "k": k, "t": t, "loc": loc, "q": q} for (d, k, t, loc), q in sorted(agg.items()) if q]
+
+
+def list_items(name):
+    g = graph()
+    url = f"{g['site']}/lists/{urllib.parse.quote(name)}/items?$expand=fields&$top=500"
+    out = []
+    while url:
+        r = json.loads(http(url, headers=g["auth"]))
+        out += r["value"]
+        url = r.get("@odata.nextLink")
+    return out
+
+
+def list_create(name, fields):
+    g = graph()
+    r = http(f"{g['site']}/lists/{urllib.parse.quote(name)}/items", data=json.dumps({"fields": fields}).encode(),
+             headers={**g["auth"], "Content-Type": "application/json"})
+    return json.loads(r)
+
+
+def crm_new_firms(customers, since, dry=False):
+    firms = list_items("Companies")
+    contacts = {str(k["id"]): k["fields"] for k in list_items("Contacts")}
+    icos = {re.sub(r"\s", "", f["fields"].get("ICO") or "") for f in firms} - {""}
+    doms, emails = set(), {}
+    for f in firms:
+        for c in f["fields"].get("Contacts") or []:
+            k = contacts.get(str(c["LookupId"]), {})
+            doms.update(d for d in (mail_domain(k.get("field_3")), mail_domain(k.get("field_4"))) if d)
+    for kid, k in contacts.items():
+        for m in (k.get("field_3"), k.get("field_4")):
+            if m:
+                emails[m.strip().lower()] = kid
+    new = [c for c in customers.values() if c["ico"] not in icos and c.get("domain") not in doms
+           and c.get("name") and max(c["orders"])[0] >= since]
+    if dry:
+        return new
+    for c in new:
+        day, order = min(c["orders"])
+        kid = emails.get(c.get("email", ""))
+        if not kid and (c.get("email") or c.get("last")):
+            kid = list_create("Contacts", {k: v for k, v in {
+                "Title": c.get("last") or c.get("email"), "field_1": c.get("first"), "field_3": c.get("email"),
+                "Telefon": c.get("phone")}.items() if v})["id"]
+        fields = {k: v for k, v in {
+            "Title": c["name"], "ICO": c["ico"], "field_7": c.get("address"), "field_8": c.get("city"), "field_11": "Deal",
+            "field_10": f"Založené automaticky zo Shopify (prvá objednávka {order}, {day}).",
+            "ContactsLookupId@odata.type": "Collection(Edm.Int32)" if kid else None,
+            "ContactsLookupId": [int(kid)] if kid else None}.items() if v}
+        list_create("Companies", fields)
+    return new
 
 
 def upload(data):
@@ -328,7 +390,7 @@ def main():
         sh_lines, sh_unmapped = prev["shoptet"], prev.get("unmapped", {}).get("shoptet", {})
         sh_orders = len({l["o"] for l in sh_lines})
         sh_updated = prev.get("shoptetUpdatedAt", prev.get("updatedAt"))
-    sf_lines, sf_unmapped, sf_orders, sf_order_lines = shopify_lines(mapping, a.since)
+    sf_lines, sf_unmapped, sf_orders, sf_order_lines, sf_customers = shopify_lines(mapping, a.since)
     sf_order_lines, kept = keep_old_shopify(sf_order_lines, prev, datetime.now(TZ).date())
     sf_lines = aggregate_shopify(sf_order_lines)
     data = {
@@ -356,6 +418,10 @@ def main():
         return
     upload(data)
     print("Zapísané na SharePoint:", TARGET)
+    try:
+        print("Nové firmy v CRM zo Shopify:", len(crm_new_firms(sf_customers, mapping.get("crmOd", "9999"))))
+    except Exception as e:
+        print(f"::warning::CRM sa nepodarilo aktualizovať ({type(e).__name__})")
 
 
 if __name__ == "__main__":
