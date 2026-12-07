@@ -36,6 +36,7 @@
   .card{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px 16px; margin-bottom:12px;}
   .card h3{font-size:12px; margin:0 0 8px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-weight:600;}
   .muted{color:var(--muted); font-size:13px;}
+  .info{display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; border:1.5px solid var(--muted); color:var(--muted); font:italic 700 11px Georgia,serif; margin-left:6px; cursor:pointer; vertical-align:middle;}
   .num{font-variant-numeric:tabular-nums;}
   .empty{color:var(--muted); text-align:center; padding:18px 0;}
   label{display:block; font-size:13px; color:var(--muted); margin:10px 0 4px;}
@@ -213,7 +214,7 @@
 
 <script>
 
-const APP_VERSION = "v9.2";
+const APP_VERSION = "v9.3";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const MSAL_CONFIG = { auth:{ clientId:"22026742-db1b-4ee6-877a-5b279b1e5775",
   authority:"https://login.microsoftonline.com/35f15dc8-00c9-43d4-99e4-ab82e15ec3bb",
@@ -494,17 +495,17 @@ function zalohy(from, to){
 }
 function zalohyCard(from, to){
   const z = zalohy(from, to); if (!z.rows.length) return "";
-  return `<div class="card"><details><summary style="cursor:pointer;display:flex;justify-content:space-between;font-weight:600"><span>Zálohový systém</span>
+  return `<div class="card"><details><summary style="cursor:pointer;display:flex;justify-content:space-between;font-weight:600"><span>Zálohový systém<span class="info" title="Čo sa ráta" onclick="event.preventDefault();event.stopPropagation();const n=this.closest('details').querySelector('.znote');n.hidden=!n.hidden;this.closest('details').open=true">i</span></span>
     <span class="num">${Object.entries(z.tot).map(([o, n]) => `${o} ${fmtN(n)}`).join(" · ")}</span></summary>
-    <table class="t" style="margin-top:10px"><tr><th>Nápoj</th><th>Obal</th><th>ks</th></tr>
-    ${z.rows.map(r => `<tr><td>${esc(r.d.name)}</td><td>${r.obal}</td><td><b>${fmtN(r.q)}</b></td></tr>`).join("")}
-    ${Object.entries(z.tot).map(([o, n]) => `<tr><td><b>Spolu ${o.toLowerCase()}</b></td><td></td><td><b>${fmtN(n)}</b></td></tr>`).join("")}</table>
-    <p class="muted" style="margin:8px 0">Uvedené na SK trh z PPP aj GSO: Shoptet, Shopify, predaj mimo Shopify a propagácia. Bez skla a odpisov.${z.ex ? ` Export mimo SK (${fmtN(z.ex)} ks) nie je zarátaný.` : ""}</p>
+    <p class="muted znote" hidden style="margin:10px 0 0">Uvedené na SK trh z PPP aj GSO: Shoptet, Shopify, predaj mimo Shopify a propagácia. Bez skla a odpisov.${z.ex ? ` Export mimo SK (${fmtN(z.ex)} ks) nie je zarátaný.` : ""}</p>
+    <table class="t" style="margin-top:10px"><tr><th>Nápoj</th><th>EAN</th><th>Obal</th><th>ks</th></tr>
+    ${z.rows.map(r => `<tr><td>${esc(r.d.name)}</td><td class="num">${esc(r.d.ean || "–")}</td><td>${r.obal}</td><td><b>${fmtN(r.q)}</b></td></tr>`).join("")}
+    ${Object.entries(z.tot).map(([o, n]) => `<tr><td><b>Spolu ${o.toLowerCase()}</b></td><td></td><td></td><td><b>${fmtN(n)}</b></td></tr>`).join("")}</table>
     <button class="secondary block" onclick="copyZalohy('${from}','${to}')">Kopírovať</button></details></div>`;
 }
 function copyZalohy(from, to){
-  const z = zalohy(from, to), lines = z.rows.map(r => `${r.d.name}\t${r.obal}\t${r.q}`);
-  const tot = Object.entries(z.tot).map(([o, n]) => `Spolu ${o.toLowerCase()}\t\t${n}`);
+  const z = zalohy(from, to), lines = z.rows.map(r => `${r.d.name}\t${r.d.ean || ""}\t${r.obal}\t${r.q}`);
+  const tot = Object.entries(z.tot).map(([o, n]) => `Spolu ${o.toLowerCase()}\t\t\t${n}`);
   navigator.clipboard.writeText(`Zálohový systém ${monthName(S.month)}\n` + [...lines, ...tot].join("\n")).then(() => toast("Skopírované"), () => toast("Kopírovanie sa nepodarilo"));
 }
 function copyGso(){
@@ -1108,6 +1109,7 @@ function renderNastavenia(){
     h += `<div class="entry" style="display:block"><div class="row"><div><label>Názov</label><input type="text" value="${esc(d.name)}" onchange="setDrink('${d.id}','name',this.value)"></div>
       <div><label>Názov v exporte</label><input type="text" value="${esc(d.key)}" onchange="setDrink('${d.id}','key',this.value)"></div></div>
       <div class="row" style="align-items:flex-end"><div><label>Skupina</label><input type="text" value="${esc(d.group || "")}" onchange="setDrink('${d.id}','group',this.value)"></div>
+      <div><label>EAN</label><input type="text" inputmode="numeric" value="${esc(d.ean || "")}" onchange="setDrink('${d.id}','ean',this.value)"></div>
       <div style="display:flex; gap:12px; padding-bottom:10px; font-size:14px;"><label style="margin:0;color:var(--text)"><input type="checkbox" ${d.hidden ? "checked" : ""} onchange="setDrink('${d.id}','hidden',this.checked)"> Skryť</label></div></div></div>`;
   });
   h += `<div class="row" style="margin-top:12px"><input type="text" id="nd-name" placeholder="Nový nápoj"><button class="secondary" style="flex:0 0 auto" onclick="addDrink()">Pridať</button></div></div>`;
@@ -1123,7 +1125,7 @@ function renderNastavenia(){
   el.innerHTML = h;
 }
 async function setDrink(id, k, v){
-  if (typeof v === "string") { v = v.trim(); if (!v && k !== "group") return toast("Nesmie byť prázdne"); }
+  if (typeof v === "string") { v = v.trim(); if (!v && k !== "group" && k !== "ean") return toast("Nesmie byť prázdne"); }
   await mutate(() => { drinkById(id)[k] = v; }, "Uložené");
 }
 async function addDrink(){
