@@ -37,7 +37,7 @@
   .card h3{font-size:12px; margin:0 0 8px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-weight:600;}
   .muted{color:var(--muted); font-size:13px;}
   .info{position:relative; display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; border:1.2px solid var(--muted); color:var(--muted); font:italic 700 9px Georgia,serif; margin-left:3px; vertical-align:super; cursor:pointer;}
-  .info .tip{display:none; position:absolute; left:50%; top:calc(100% + 8px); transform:translateX(-30%); width:min(260px,70vw); background:var(--text); color:#fff; font:400 12.5px/1.4 inherit; font-family:inherit; font-style:normal; text-align:left; padding:9px 11px; border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.18); z-index:30; white-space:normal;}
+  .info .tip{display:none; position:absolute; left:50%; top:calc(100% + 8px); transform:translateX(-30%); width:min(260px,70vw); background:var(--text); color:#fff; font:normal 400 12.5px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; text-align:left; padding:9px 11px; border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.18); z-index:30; white-space:normal;}
   .info .tip::before{content:""; position:absolute; top:-6px; left:30%; border:6px solid transparent; border-top:0; border-bottom-color:var(--text);}
   .info:hover .tip, .info.on .tip{display:block;}
   .num{font-variant-numeric:tabular-nums;}
@@ -217,7 +217,7 @@
 
 <script>
 
-const APP_VERSION = "v9.4";
+const APP_VERSION = "v9.5";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const MSAL_CONFIG = { auth:{ clientId:"22026742-db1b-4ee6-877a-5b279b1e5775",
   authority:"https://login.microsoftonline.com/35f15dc8-00c9-43d4-99e4-ab82e15ec3bb",
