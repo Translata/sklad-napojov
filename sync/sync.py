@@ -39,7 +39,8 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       name createdAt cancelledAt email taxesIncluded
-      billingAddress { company name address1 zip city phone }
+      billingAddress { company name address1 zip city phone countryCodeV2 }
+      shippingAddress { countryCodeV2 }
       customer { displayName firstName lastName email phone ico: metafield(namespace: "custom", key: "ico") { value } }
       fulfillments { status location { name } }
       lineItems(first: 50) {
@@ -120,6 +121,7 @@ def shoptet_lines(mapping, since):
     gross = defaultdict(float)
     unmapped = defaultdict(float)
     orders = set()
+    abroad = {}
     for r in rows:
         d = (r.get("date") or "")[:10]
         if d < since or r.get("orderItemType") != "product":
@@ -139,6 +141,9 @@ def shoptet_lines(mapping, since):
         person = (r.get("billFullName") or r.get("billName") or "").strip()
         customer = "GSO" if gso else (company or (f"IČO {ico}" if ico else "") or person or B2C_PRIVATE)
         o = r["code"]
+        cc = next((r[k] for k in ("deliveryCountryCode", "billCountryCode", "deliveryCountry", "billCountry") if r.get(k)), "SK").strip().upper()
+        if cc not in ("SK", "SLOVENSKO", "SLOVAKIA"):
+            abroad[o] = cc
         num = lambda k: float((r.get(k) or "0").replace(",", ".").replace(" ", "") or 0)
         price, price_vat = num("orderItemTotalPriceWithoutVat"), num("orderItemTotalPriceWithVat")
         total_cans = sum(per_unit[code].values())
@@ -148,7 +153,8 @@ def shoptet_lines(mapping, since):
             gross[(d, o, customer, ico, dom, gso, name)] += price_vat * n / total_cans
         orders.add(o)
 
-    lines = [{"d": d, "o": o, "c": c, **({"i": i} if i else {}), **({"e": e} if e else {}), "gso": g, "k": k, "q": round(q),
+    lines = [{"d": d, "o": o, "c": c, **({"i": i} if i else {}), **({"e": e} if e else {}), **({"cc": abroad[o]} if o in abroad else {}),
+              "gso": g, "k": k, "q": round(q),
               "v": round(value[(d, o, c, i, e, g, k)], 2), "vg": round(gross[(d, o, c, i, e, g, k)], 2)}
              for (d, o, c, i, e, g, k), q in sorted(agg.items()) if round(q)]
     return lines, dict(unmapped), len(orders)
@@ -188,6 +194,7 @@ def shopify_lines(mapping, since):
     per_value = defaultdict(float)
     per_gross = defaultdict(float)
     customers = {}
+    abroad = {}
     n_orders = 0
     after = None
     while True:
@@ -212,6 +219,9 @@ def shopify_lines(mapping, since):
             sent = [f for f in o.get("fulfillments") or [] if f["status"] == "SUCCESS" and f.get("location")]
             loc = locations.get(sent[-1]["location"]["name"], "ppp") if sent else "ppp"
             bill = o.get("billingAddress") or {}
+            cc = ((o.get("shippingAddress") or {}).get("countryCodeV2") or bill.get("countryCodeV2") or "SK").upper()
+            if cc != "SK":
+                abroad[o["name"]] = cc
             company = (bill.get("company") or "").strip() or ((o.get("customer") or {}).get("displayName") or "").strip() \
                 or (bill.get("name") or "").strip() or PRIVATE
             dom = mail_domain(o.get("email"))
@@ -254,7 +264,8 @@ def shopify_lines(mapping, since):
         after = page["pageInfo"]["endCursor"]
 
     lines = [{"d": d, "k": k, "t": t, "loc": l, "q": q} for (d, k, t, l), q in sorted(agg.items()) if q]
-    orders = [{"o": o, "d": d, "c": c, **({"i": i} if i else {}), **({"e": e} if e else {}), "t": t, "k": k, "loc": l, "q": q,
+    orders = [{"o": o, "d": d, "c": c, **({"i": i} if i else {}), **({"e": e} if e else {}), **({"cc": abroad[o]} if o in abroad else {}),
+               "t": t, "k": k, "loc": l, "q": q,
                "v": round(per_value[(o, d, c, i, e, t, k, l)], 2), "vg": round(per_gross[(o, d, c, i, e, t, k, l)], 2)}
               for (o, d, c, i, e, t, k, l), q in sorted(per_order.items()) if q]
     return lines, dict(unmapped), n_orders, orders, customers
